@@ -1,9 +1,6 @@
-"""
-TLAPS Prover Compute Functions
-
-Wraps the TLAPS proof generator functionality.
-"""
+"""Canonical LPP model handoff; TLAPS fails closed until theorems exist."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -31,6 +28,8 @@ def generate(params: dict) -> dict:
         bp = loadBlueprint(str(bp_file))
         module_name = bp.get("id", bp_file.stem)
         tla_spec = generateTlapsSpec(bp, module_name)
+        if not re.search(r"(?m)^\s*THEOREM\b", tla_spec):
+            return {"error": "TLAPS_OBLIGATIONS_UNDEFINED: canonical LPP model has no theorem"}
 
         # Write output
         out_dir = Path(output_dir)
@@ -56,6 +55,9 @@ def verify(params: dict) -> dict:
     spec_file = Path(tla_spec)
     if not spec_file.exists():
         return {"error": f"TLA+ spec not found: {tla_spec}"}
+    if not re.search(r"(?m)^\s*THEOREM\b", spec_file.read_text()):
+        return {"proofResult": {"success": False,
+                                "error": "TLAPS_OBLIGATIONS_UNDEFINED"}}
 
     try:
         result = subprocess.run(
