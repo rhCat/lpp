@@ -52,9 +52,30 @@ def generateTlapsSpec(bp: Dict, moduleName: str) -> str:
     return generate_tla(subject)
 
 
+def proof_summary(exit_code: int, output: str, module_file: str) -> Tuple[bool, int, str]:
+    """Require positive obligations proved for the named target module."""
+    if exit_code != 0 or re.search(r'\b(?:obligations? failed|unproved)\b', output, re.I):
+        return False, 0, f"TLAPS_FAILED: exit={exit_code}"
+    summaries = list(re.finditer(
+        r'File "([^"\n]+\.tla)"[^\n]*\n\[INFO\]: All (\d+) obligations? proved\.',
+        output, re.I))
+    if not summaries:
+        return False, 0, "TLAPS_NO_TARGET_SUMMARY"
+    last = summaries[-1]
+    if Path(last.group(1)).name != Path(module_file).name:
+        return False, 0, "TLAPS_WRONG_MODULE_SUMMARY"
+    count = int(last.group(2))
+    if count < 1:
+        return False, 0, "TLAPS_ZERO_OBLIGATIONS"
+    return True, count, f"PASSED: All {count} obligation{'s' if count != 1 else ''} proved"
+
+
 def runTlaps(tlaPath: str) -> Tuple[bool, str]:
     """Run TLAPS on a TLA+ file. Returns (success, output)."""
-    if not re.search(r"(?m)^\s*THEOREM\b", Path(tlaPath).read_text()):
+    source = Path(tlaPath).read_text()
+    if 'PROOF OMITTED' in source:
+        return False, "TLAPS_OMITTED_PROOF"
+    if not re.search(r"(?m)^\s*THEOREM\b", source):
         return False, "TLAPS_OBLIGATIONS_UNDEFINED: no theorem to discharge"
     try:
         # Use absolute path and run from the file's directory
@@ -71,21 +92,8 @@ def runTlaps(tlaPath: str) -> Tuple[bool, str]:
         )
         output = result.stdout + result.stderr
 
-        # Check for success
-        if "obligations failed" in output:
-            # Extract failure count
-            match = re.search(r'(\d+)/(\d+) obligations failed', output)
-            if match:
-                failed = int(match.group(1))
-                total = int(match.group(2))
-                return False, f"FAILED: {failed}/{total} obligations failed"
-
-        if "All" in output and "obligations proved" in output:
-            match = re.search(r'All (\d+) obligations proved', output)
-            if match:
-                return True, f"PASSED: All {match.group(1)} obligations proved"
-
-        return False, f"UNKNOWN: {output[-500:]}"
+        success, _count, detail = proof_summary(result.returncode, output, tlaFile)
+        return success, detail
 
     except subprocess.TimeoutExpired:
         return False, "TIMEOUT: Proof took too long"
