@@ -55,20 +55,32 @@ def verify(params: dict) -> dict:
     spec_file = Path(tla_spec)
     if not spec_file.exists():
         return {"error": f"TLA+ spec not found: {tla_spec}"}
-    if not re.search(r"(?m)^\s*THEOREM\b", spec_file.read_text()):
+    source = spec_file.read_text()
+    if 'PROOF OMITTED' in source:
+        return {"proofResult": {"success": False, "error": "TLAPS_OMITTED_PROOF"}}
+    if not re.search(r"(?m)^\s*THEOREM\b", source):
         return {"proofResult": {"success": False,
                                 "error": "TLAPS_OBLIGATIONS_UNDEFINED"}}
 
     try:
+        utils_path = Path(__file__).parent.parent.parent.parent.parent
+        gen_path = utils_path / "utils" / "tlaps_prover"
+        sys.path.insert(0, str(gen_path))
+        from tlaps_proof_generator import proof_summary
         result = subprocess.run(
             ["tlapm", str(spec_file)],
             capture_output=True,
             text=True,
             timeout=300
         )
+        success, obligations, detail = proof_summary(result.returncode,
+                                                      result.stdout + result.stderr,
+                                                      spec_file.name)
         return {
             "proofResult": {
-                "success": result.returncode == 0,
+                "success": success,
+                "obligations": obligations,
+                "error": None if success else detail,
                 "stdout": result.stdout,
                 "stderr": result.stderr
             }
