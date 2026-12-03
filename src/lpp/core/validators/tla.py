@@ -130,7 +130,16 @@ def _proof_context(bp: dict, transitions: list, gates: dict,
                 name, _, _, literal = match.groups()
                 if literal == "/" or "\\" in literal:
                     raise TLAValidationError(f"unsupported formal guard literal: {gate_id}")
-                if name not in properties and name not in ("state", "_state"):
+                if name not in ("state", "_state"):
+                    declared = properties.get(name)
+                    if declared is not None:
+                        if (not isinstance(declared, dict)
+                                or declared.get("type") not in ("string", "enum")
+                                or (declared.get("type") == "enum" and not isinstance(declared.get("enum"), list))):
+                            raise TLAValidationError(f"unsupported string guard domain: {gate_id}")
+                        enum = declared.get("enum")
+                        if enum is not None and literal not in enum:
+                            raise TLAValidationError(f"guard value outside declared enum: {gate_id}")
                     inputs.setdefault(name, [])
                     if literal not in inputs[name]:
                         inputs[name].append(literal)
@@ -156,14 +165,24 @@ def _proof_context(bp: dict, transitions: list, gates: dict,
                 output_values[name].append(value)
 
     for name, literals in inputs.items():
+        if name in properties and properties[name].get("enum") is not None:
+            continue  # Keep the declared domain; admission above checked the guard.
         if name not in properties:
-            other = "__LPP_OTHER__"
-            while other in literals:
-                other += "_"
-            properties[name] = {"type": "string", "enum": literals + [other]}
+            properties[name] = {"type": "string"}
+        values = output_values.get(name, [])
+        if any(not isinstance(value, str) for value in values):
+            raise TLAValidationError(f"mixed input/set domain: {name}")
+        domain = list(literals)
+        for value in values:
+            if value not in domain:
+                domain.append(value)
+        other = "__LPP_OTHER__"
+        while other in domain:
+            other += "_"
+        properties[name] = {**properties[name], "enum": domain + [other]}
     for name, values in output_values.items():
         if name in properties:
-            declared = properties[name].get("enum", [])
+            declared = bp.get("context_schema", {}).get("properties", {}).get(name, {}).get("enum", [])
             if declared and any(value not in declared for value in values):
                 raise TLAValidationError(f"set value outside declared domain: {name}")
             continue
