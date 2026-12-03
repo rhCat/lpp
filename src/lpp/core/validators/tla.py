@@ -89,6 +89,95 @@ def _escape_tla_string(s: str) -> str:
     return s
 
 
+_SIMPLE_EQUALITY = re.compile(
+    r"^\s*([A-Za-z_][A-Za-z_0-9]*)\s*(==|!=)\s*(['\"])(.*?)\3\s*$"
+)
+_CONTEXT_NAME = re.compile(r"^[A-Za-z][A-Za-z_0-9]*$")
+
+
+def _action_literal(value: object) -> str:
+    if value is True:
+        return "TRUE"
+    if value is False:
+        return "FALSE"
+    if value is None:
+        return "NULL"
+    if isinstance(value, str) and value != "/":
+        return f'"{_escape_tla_string(value)}"'
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    raise TLAValidationError("unsupported set literal in formal transition")
+
+
+def _proof_context(bp: dict, transitions: list, gates: dict,
+                   int_min: int, int_max: int) -> tuple[dict, set[str]]:
+    """Bound external equality inputs; retain the loader's ordered set effects.
+
+    The executable blueprint is not rewritten. Unsupported untyped inputs and
+    effects are refused, never represented by a state-only approximation.
+    """
+    properties = dict(bp.get("context_schema", {}).get("properties", {}))
+    inputs: dict[str, list[str]] = {}
+    output_values: dict[str, list] = {}
+    actions = bp.get("actions", {})
+    for trans in transitions:
+        for gate_id in trans.get("gates", []):
+            gate = gates.get(gate_id.lstrip("~"))
+            if gate is None:
+                raise TLAValidationError(f"unknown gate: {gate_id}")
+            match = _SIMPLE_EQUALITY.fullmatch(gate.get("expression", ""))
+            if match:
+                name, _, _, literal = match.groups()
+                if literal == "/" or "\\" in literal:
+                    raise TLAValidationError(f"unsupported formal guard literal: {gate_id}")
+                if name not in properties and name not in ("state", "_state"):
+                    inputs.setdefault(name, [])
+                    if literal not in inputs[name]:
+                        inputs[name].append(literal)
+            elif not properties:
+                raise TLAValidationError(f"unmodeled guard input: {gate_id}")
+        for action_id in trans.get("actions", []):
+            action = actions.get(action_id)
+            if action is None:
+                raise TLAValidationError(f"unknown action: {action_id}")
+            name = action.get("target")
+            if (action.get("type", "set") != "set" or
+                    not isinstance(name, str) or not _CONTEXT_NAME.fullmatch(name) or
+                    name in ("state", "event_history", "NULL") or
+                    action.get("value_from") is not None):
+                raise TLAValidationError(f"unsupported formal action: {action_id}")
+            value = action.get("value")
+            _action_literal(value)
+            if isinstance(value, int) and not isinstance(value, bool) and not int_min <= value <= int_max:
+                raise TLAValidationError(f"set value outside model bounds: {action_id}")
+            output_values.setdefault(name, [])
+            if not any(type(value) is type(prior) and value == prior
+                       for prior in output_values[name]):
+                output_values[name].append(value)
+
+    for name, literals in inputs.items():
+        if name not in properties:
+            other = "__LPP_OTHER__"
+            while other in literals:
+                other += "_"
+            properties[name] = {"type": "string", "enum": literals + [other]}
+    for name, values in output_values.items():
+        if name in properties:
+            declared = properties[name].get("enum", [])
+            if declared and any(value not in declared for value in values):
+                raise TLAValidationError(f"set value outside declared domain: {name}")
+            continue
+        if all(isinstance(value, bool) for value in values):
+            properties[name] = {"type": "boolean"}
+        elif all(isinstance(value, str) for value in values):
+            properties[name] = {"type": "string", "enum": values}
+        elif all(isinstance(value, int) and not isinstance(value, bool) for value in values):
+            properties[name] = {"type": "number"}
+        else:
+            raise TLAValidationError(f"mixed or unsupported set domain: {name}")
+    return properties, set(inputs)
+
+
 def generate_tla(
     bp: dict,
     int_min: int = -10,
@@ -124,11 +213,12 @@ def generate_tla(
     terminal = list(termStates.keys()) if isinstance(termStates, dict) else termStates
     transitions = bp.get("transitions", [])
     gates = bp.get("gates", {})
-    context_schema = bp.get("context_schema", {})
-    properties = context_schema.get("properties", {})
-
-    # Extract domains from schema
-    domains = _extract_domains(bp)
+    # Formal inputs are bounded equivalence classes for equality-only guards.
+    # They do not alter the executable blueprint or its runtime context.
+    properties, formal_inputs = _proof_context(
+        bp, transitions, gates, int_min, int_max
+    )
+    domains = _extract_domains({"context_schema": {"properties": properties}})
 
     # Module header
     lines.append(
@@ -256,7 +346,11 @@ def generate_tla(
     for prop, info in domains.items():
         safe_prop = _to_tla_safe(prop)
         ptype = info.get("type", "string")
-        if ptype == "boolean":
+        if prop in formal_inputs:
+            lines.append(f"    /\\ {safe_prop} \\in {info['domain_name']}")
+        elif prop not in bp.get("context_schema", {}).get("properties", {}):
+            lines.append(f"    /\\ {safe_prop} = NULL")
+        elif ptype == "boolean":
             # Nondeterministic: TLC will fork and explore both TRUE and FALSE branches
             lines.append(f"    /\\ {safe_prop} \\in {{TRUE, FALSE}}")
         elif ptype == "enum":
@@ -302,10 +396,15 @@ def generate_tla(
         # State transition
         lines.append(f'    /\\ state\' = "{to_state}"')
 
-        # Context unchanged (simplified - real impl would track mutations)
+        # The loader executes set actions in order; the last write to a target
+        # is the one visible at this transition's publication boundary.
+        assignments = {}
+        for action_id in trans.get("actions", []):
+            action = bp["actions"][action_id]
+            assignments[action["target"]] = _action_literal(action.get("value"))
         for prop in properties.keys():
             safe_prop = _to_tla_safe(prop)
-            lines.append(f"    /\\ {safe_prop}' = {safe_prop}")
+            lines.append(f"    /\\ {safe_prop}' = {assignments.get(prop, safe_prop)}")
 
         # Event history
         lines.append(
@@ -326,11 +425,21 @@ def generate_tla(
     lines.append("\\* Specification")
     lines.append("Spec == Init /\\ [][Next]_vars")
     lines.append("")
+    lines.append("\\* Conditional progress only under fair delivery of enabled local events")
+    lines.append("FairSpec == Spec /\\ WF_vars(Next)")
+    lines.append("TerminalProgress == <>(state \\in TerminalStates)")
+    lines.append("")
 
     # Safety properties
     lines.append("\\* Safety: Always in valid state")
     lines.append("AlwaysValidState == state \\in States")
     lines.append("")
+    for invariant in bp.get("safety_invariants", []):
+        name = invariant.get("id", "")
+        if not _CONTEXT_NAME.fullmatch(name):
+            raise TLAValidationError("invalid safety invariant name")
+        lines.append(f"{name} == {_python_to_tla(invariant['expression'], properties, domains)}")
+        lines.append("")
 
     # Deadlock freedom (if no terminal states, should always have next)
     if not terminal:
@@ -463,6 +572,11 @@ def generate_cfg(bp: dict, check_deadlock: bool = False) -> str:
     lines.append("")
     lines.append("INVARIANT TypeInvariant")
     lines.append("INVARIANT AlwaysValidState")
+    for invariant in bp.get("safety_invariants", []):
+        name = invariant.get("id", "")
+        if not _CONTEXT_NAME.fullmatch(name):
+            raise TLAValidationError("invalid safety invariant name")
+        lines.append(f"INVARIANT {name}")
     lines.append("")
 
     if check_deadlock:
