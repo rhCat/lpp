@@ -117,7 +117,7 @@ def compile_blueprint(
     if tla_output_dir:
         state = CompilerState.GENERATING_TLA
         try:
-            from frame_py.tla_validator import save_tla
+            from .validators.tla import save_tla
             save_tla(bp, tla_output_dir)
         except Exception as e:
             return None, f"TLA_ERROR: {str(e)}"
@@ -163,7 +163,7 @@ def compile_blueprint_dict(
     if tla_output_dir:
         state = CompilerState.GENERATING_TLA
         try:
-            from frame_py.tla_validator import save_tla
+            from .validators.tla import save_tla
             save_tla(blueprint, tla_output_dir)
         except Exception as e:
             return None, f"TLA_ERROR: {str(e)}"
@@ -174,8 +174,12 @@ def compile_blueprint_dict(
 
 def _generate_code(bp: dict) -> str:
     """Generate Python code from a blueprint dictionary."""
-    # Validate first
+    # Validate first (schema + structural references via BlueprintLoader)
     validate_blueprint(bp)
+    from .loader import load_blueprint
+    _, load_err = load_blueprint(bp)
+    if load_err:
+        raise ValueError(load_err)
 
     lines = []
 
@@ -190,14 +194,14 @@ def _generate_code(bp: dict) -> str:
     lines.append('"""')
     lines.append("")
 
-    # Imports
-    lines.append("from frame_py.lpp_core import (")
+    # Imports (single execution authority: lpp.core)
+    lines.append("from lpp.core.atoms import (")
     lines.append("    atom_EVALUATE,")
-    lines.append("    atom_TRANSITION,")
     lines.append("    atom_MUTATE,")
-    lines.append("    atom_DISPATCH,")
     lines.append("    TransitionTrace,")
     lines.append(")")
+    lines.append("from lpp.core.loader import load_blueprint")
+    lines.append("from lpp.core.orchestrator import run_frame")
     lines.append("")
     lines.append("")
 
@@ -228,12 +232,18 @@ def _generate_code(bp: dict) -> str:
     lines.append("}")
     lines.append("")
 
-    # Gates as expressions
+    # Gates (preserve None for compute gates; never synthesize 'True')
     lines.append("GATES = {")
     for gate_id, gate in bp.get("gates", {}).items():
-        expr = gate.get("expression", "True")
+        expr = gate.get("expression")
         lines.append(f"    {repr(gate_id)}: {repr(expr)},")
     lines.append("}")
+    lines.append("")
+    lines.append(f"BLUEPRINT = {repr(bp)}")
+    lines.append("_BLUEPRINT, _BP_ERROR = load_blueprint(BLUEPRINT)")
+    lines.append("if _BP_ERROR is not None:")
+    lines.append("    raise RuntimeError(f'Invalid compiled blueprint: {_BP_ERROR}')")
+    lines.append("")
     lines.append("")
 
     # Display rules
@@ -309,17 +319,18 @@ def _generate_code(bp: dict) -> str:
     lines.append("# " + "=" * 70)
     lines.append("")
 
-    # Build initial context from context_schema
+    # Build initial context from context_schema, honoring explicit defaults
     context_schema = bp.get("context_schema", {})
     properties = context_schema.get("properties", {})
-    init_ctx = {"_state": "ENTRY_STATE"}  # placeholder
-    for prop in properties.keys():
-        init_ctx[prop] = None
 
     # Generate context initialization
     ctx_items = ["'_state': ENTRY_STATE"]
-    for prop in properties.keys():
-        ctx_items.append(f"{repr(prop)}: None")
+    for prop, prop_schema in properties.items():
+        if isinstance(prop_schema, dict) and "default" in prop_schema:
+            default_val = prop_schema["default"]
+        else:
+            default_val = None
+        ctx_items.append(f"{repr(prop)}: {repr(default_val)}")
     ctx_init = "{" + ", ".join(ctx_items) + "}"
 
     lines.append("class Operator:")
@@ -341,116 +352,25 @@ def _generate_code(bp: dict) -> str:
     lines.append("        return self.state in TERMINAL_STATES")
     lines.append("")
 
-    # Dispatch method
+    # Dispatch delegates directly to lpp.core.orchestrator.run_frame
+    # (single fail-closed execution engine with rollback semantics).
     lines.append(
         "    def dispatch(self, event_name: str, payload: dict = None):")
     lines.append('        """')
-    lines.append("        Dispatch an event to the operator.")
-    lines.append("")
-    lines.append("        Args:")
-    lines.append("            event_name: Name of the event")
-    lines.append("            payload: Event payload data")
+    lines.append("        Dispatch an event through the canonical L++ run_frame.")
     lines.append("")
     lines.append("        Returns:")
     lines.append("            Tuple of (success, new_state, error)")
     lines.append('        """')
-    lines.append("        payload = payload or {}")
-    lines.append("        current = self.state")
-    lines.append("")
-    lines.append("        # Check terminal")
-    lines.append("        if self.is_terminal:")
+    lines.append("        new_state, new_ctx, new_traces, err = run_frame(")
     lines.append(
-        "            return False, current, 'Already in terminal state'")
-    lines.append("")
-    lines.append("        # Build evaluation scope")
-    lines.append("        scope = dict(self.context)")
-    lines.append(
-        "        scope['event'] = {'name': event_name, 'payload': payload}")
-    lines.append("")
-    lines.append("        # Find matching transition (checks gates)")
-    lines.append("        trans = None")
-    lines.append("        for t in TRANSITIONS:")
-    lines.append("            if t['on_event'] != event_name:")
-    lines.append("                continue")
-    lines.append("            if t['from'] != '*' and t['from'] != current:")
-    lines.append("                continue")
-    lines.append("            # Check gates")
-    lines.append("            gates_pass = True")
-    lines.append("            for gate_id in t.get('gates', []):")
-    lines.append("                expr = GATES.get(gate_id, 'True')")
-    lines.append("                gate_result, _ = atom_EVALUATE(expr, scope)")
-    lines.append("                if not gate_result:")
-    lines.append("                    gates_pass = False")
-    lines.append("                    break")
-    lines.append("            if gates_pass:")
-    lines.append("                trans = t")
-    lines.append("                break")
-    lines.append("")
-    lines.append("        if not trans:")
-    lines.append(
-        "            return False, current, f'No transition for {event_name}'")
-    lines.append("")
-    lines.append("        # Execute actions")
-    lines.append("        for action_id in trans['actions']:")
-    lines.append("            action = ACTIONS.get(action_id)")
-    lines.append("            if not action:")
-    lines.append("                continue")
-    lines.append("")
-    lines.append("            if action['type'] == 'set':")
-    lines.append("                # MUTATE")
-    lines.append("                target = action.get('target')")
-    lines.append("                if action.get('value') is not None:")
-    lines.append("                    value = action['value']")
-    lines.append("                elif action.get('value_from'):")
-    lines.append(
-        "                    value = _resolve_path("
-        "action['value_from'], scope)")
-    lines.append("                else:")
-    lines.append("                    value = None")
-    lines.append(
-        "                self.context, _ = atom_MUTATE("
-        "self.context, target, value)")
-    lines.append(
-        "                scope.update(self.context)  "
-        "# Sync scope for chained actions")
-    lines.append("")
-    lines.append("            elif action['type'] == 'compute':")
-    lines.append("                # DISPATCH")
-    lines.append("                unit = action.get('compute_unit', '')")
-    lines.append("                parts = unit.split(':')")
-    lines.append("                if len(parts) == 2:")
-    lines.append("                    sys_id, op_id = parts")
-    lines.append("                    inp = {")
-    lines.append("                        k: _resolve_path(v, scope)")
-    lines.append(
-        "                        for k, v in action.get("
-        "'input_map', {}).items()")
-    lines.append("                    }")
-    lines.append("                    result, _ = atom_DISPATCH(")
-    lines.append(
-        "                        sys_id, op_id, inp, self.compute_registry")
-    lines.append("                    )")
-    lines.append(
-        "                    for ctx_path, res_key in action.get("
-        "'output_map', {}).items():")
-    lines.append("                        if res_key in result:")
-    lines.append("                            self.context, _ = atom_MUTATE(")
-    lines.append(
-        "                                self.context, ctx_path,"
-        " result[res_key]")
-    lines.append("                            )")
-    lines.append(
-        "                    scope.update(self.context)  "
-        "# Sync scope for chained actions")
-    lines.append("")
-    lines.append("        # TRANSITION")
-    lines.append(
-        "        (new_state, trace), _ = atom_TRANSITION(current, trans['to'])")
-    lines.append(
-        "        self.context, _ = atom_MUTATE("
-        "self.context, '_state', new_state)")
-    lines.append("        self.traces.append(trace)")
-    lines.append("")
+        "            _BLUEPRINT, self.context, event_name,"
+        " payload or {}, self.compute_registry")
+    lines.append("        )")
+    lines.append("        if err is not None:")
+    lines.append("            return False, new_state, err")
+    lines.append("        self.context = new_ctx")
+    lines.append("        self.traces.extend(new_traces)")
     lines.append("        return True, new_state, None")
     lines.append("")
 
@@ -474,10 +394,12 @@ def _generate_code(bp: dict) -> str:
     lines.append("        for rule in DISPLAY_RULES:")
     lines.append("            gate = rule.get('gate')")
     lines.append("            if gate:")
-    lines.append("                expr = GATES.get(gate, 'False')")
+    lines.append("                expr = GATES.get(gate)")
+    lines.append("                if not expr:")
+    lines.append("                    continue")
     lines.append(
-        "                gate_result, _ = atom_EVALUATE(expr, self.context)")
-    lines.append("                if not gate_result:")
+        "                gate_result, eval_err = atom_EVALUATE(expr, self.context)")
+    lines.append("                if eval_err or not gate_result:")
     lines.append("                    continue")
     lines.append("            # Gate passed or no gate, format template")
     lines.append("            template = rule.get('template', '')")
@@ -607,7 +529,7 @@ def _generate_code(bp: dict) -> str:
     # Main block for testing
     bp_name = bp.get("name", "Unnamed")
     lines.append("if __name__ == '__main__':")
-    lines.append(f"    print('L++ Compiled Operator: {bp_name}')")
+    lines.append(f"    print('L++ Compiled Operator:', {repr(bp_name)})")
     lines.append("    print('States:', list(STATES.keys()))")
     lines.append("    print('Entry:', ENTRY_STATE)")
     lines.append("    print('Transitions:', len(TRANSITIONS))")

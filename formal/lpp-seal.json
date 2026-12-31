@@ -1,10 +1,10 @@
 {
   "schema": "lpp-dual-seal/v1",
   "level": "TLAPS_AND_LEAN_VERIFIED",
-  "sealed_at_utc": "2026-12-31T07:29:18Z",
+  "sealed_at_utc": "2026-12-31T14:54:31Z",
   "repo": "/Volumes/prod/hunyuan/lpp",
-  "git_head": "1aaaa46dd59acc8827f6002d26e282211e88862f",
-  "worktree_note": "Stamped against exact SHA-256 bytes below (repo has uncommitted edits).",
+  "git_head": "d8a84eb7fa789173c4b0711651f77497dbe110c8",
+  "worktree_note": "Stamped against exact SHA-256 bytes below (pre-commit for compiler parity PR).",
   "files": {
     "formal/LppCore.lean": {
       "sha256": "801a3baffb6089370892384d88f9d298ae64d80c18b24a10bf62dca894df48fc",
@@ -22,9 +22,17 @@
       "sha256": "ded18144f10518a6fde2f411ed9ddd222822f057772b912454aa2e76ef297083",
       "bytes": 10828
     },
+    "src/lpp/core/compiler.py": {
+      "sha256": "70d00dab3c5ab9260edc19e1b84c4a7a5c295f91bf3818b018d5d2c1651fbd4d",
+      "bytes": 21587
+    },
     "src/lpp/core/orchestrator.py": {
       "sha256": "e92c794de24d963dc3a42c8f1d60d7f8c03022054213de1ae313eda31ad0b4ee",
       "bytes": 11556
+    },
+    "src/lpp/core/proof_status.py": {
+      "sha256": "768f9516f3caee3b3bcfde7d477033c3573e9fe1c19747fbee8c5c6db88c7d2c",
+      "bytes": 10439
     },
     "src/lpp/core/schema.py": {
       "sha256": "9bf2048b08d740d81e197c8b99c085927e18dbd4744def8b72e2a3c09457285c",
@@ -42,6 +50,10 @@
       "sha256": "3217e43352b3ef9d311ac68eebbb3ea9cddb10a716c790e9584814bcfbc0f045",
       "bytes": 22041
     },
+    "tests/test_compiler_parity.py": {
+      "sha256": "22f848e30be85681fabaca6faee19a0c375b0577e34d62aaabb75cf80401822f",
+      "bytes": 4848
+    },
     "tests/test_lean_differential.py": {
       "sha256": "238ef90cb4e3d7896173fc8c6e04ea717e9d6b72d07ca1ff4b59eca332ad014a",
       "bytes": 7807
@@ -49,6 +61,10 @@
     "tests/test_orchestrator_gates.py": {
       "sha256": "11a5d3c95c6dc8f67d699a4c0da209a6fd7b6f73c230fd27e94b1098eb6d6203",
       "bytes": 4206
+    },
+    "tests/test_proof_status_rollup.py": {
+      "sha256": "003616aa4369c5c5437d3e5b066ef4ee7aee26d74c836c2bc049cfb20df512de",
+      "bytes": 5589
     },
     "tests/test_tla_defaults_and_depth.py": {
       "sha256": "765fb8eac370fb35a96c5937ff7010c667802d1e135ba0628d1ab8c9647deb74",
@@ -62,7 +78,9 @@
   "differential": {
     "cases_compared": 52,
     "exact_matches": 52,
-    "scope": "49 stage x event pairs on GrhCompactAreas.bp + 2 blocked upstream gate cases + 1 missingGateBp case: Python orchestrator.run_frame vs Lean LppCore.runFrameStrict (#eval)."
+    "compiler_cases_compared": 49,
+    "compiler_exact_matches": 49,
+    "scope": "52/52 Python orchestrator.run_frame == Lean LppCore.runFrameStrict (#eval) and 49/49 compiled Operator == Lean LppCore.runFrameStrict (#eval)."
   },
   "tlaps": {
     "tool": "/usr/local/bin/tlapm",
@@ -101,10 +119,10 @@
     "custom_axiom_count": 0
   },
   "trust_boundary": [
-    "Proves the Lean 4 and TLA+ models of L++ core transitions and the 5-SCC grh-compact blueprint, plus 52/52 differential agreement between Python run_frame and Lean LppCore.runFrameStrict.",
-    "Does not formally verify all of CPython, safe_eval.py, compiler.py, or opaque external atom_DISPATCH compute units.",
+    "Proves the Lean 4 and TLA+ models of L++ core transitions and the 5-SCC grh-compact blueprint, plus 52/52 orchestrator and 49/49 compiled Operator differential agreement against Lean LppCore.runFrameStrict.",
+    "Does not formally verify all of CPython, safe_eval.py, or opaque external atom_DISPATCH compute units.",
     "Does not prove mathematical truth of leaf lemmas inside grh-compact.",
     "Policy templates under src/lpp/policies/ (service_router.json, llm_governance.json, api_gateway.json) intentionally use slot actions resolved by PolicyInstantiator, not load_blueprint."
   ],
-  "seal_sha256": "5c629df3877393d9187c27b0f3507cb12842921cc321f22d12e1dd65a7810da5"
+  "seal_sha256": "bc6b503145a74f8ce592e885f2b05d9d3526c8a3c2e752162f1ae405fac8e654"
 }

@@ -27,7 +27,7 @@ No Mathlib, no `sorry`, no `axiom`, no `native_decide`.
   - `grh_areas_main_reachable` (5-step constructive witness)
   - `grh_areas_refused_reachable` (1-step constructive witness)
 - `LppCore.tla` — Mirror TLAPS 1.5.0 inductive proof (`43/43` obligations proved via `/usr/local/bin/tlapm`).
-- `lpp-seal.json` — Dual TLAPS + Lean `v4.37.1` verification stamp binding exact SHA-256 digests of `13` formal/runtime/test files plus `52/52` Lean↔Python differential equivalence (`seal_sha256: 5c629df3877393d9187c27b0f3507cb12842921cc321f22d12e1dd65a7810da5`).
+- `lpp-seal.json` — Dual TLAPS + Lean `v4.37.1` verification stamp binding exact SHA-256 digests of `17` formal/runtime/test files plus `52/52` `run_frame` and `49/49` compiled-`Operator` Lean differential equivalence (`seal_sha256: bc6b503145a74f8ce592e885f2b05d9d3526c8a3c2e752162f1ae405fac8e654`).
 
 ## Trust Boundary
 
