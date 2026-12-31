@@ -116,8 +116,13 @@ def run_frame(
     for candidate in matching_transitions:
         gates_passed = True
         for gate_id in candidate.gates:
-            gate = blueprint.get_gate(gate_id)
-            if gate and gate.expression:
+            gate = blueprint.gates.get(gate_id)
+            if gate is None:
+                # Fail closed on undefined gate IDs (matches LppCore.runFrameStrict).
+                gates_passed = False
+                last_gate_error = f"GATES_FAILED: undefined gate '{gate_id}'"
+                break
+            if gate.expression:
                 result, eval_error = atom_EVALUATE(gate.expression, eval_scope)
                 if eval_error:
                     # Gate evaluation error - try next transition
@@ -129,6 +134,32 @@ def run_frame(
                     gates_passed = False
                     last_gate_error = f"GATES_FAILED: '{gate_id}' blocked"
                     break
+            elif gate.compute_unit:
+                parts = gate.compute_unit.split(":")
+                if len(parts) != 2:
+                    gates_passed = False
+                    last_gate_error = f"GATES_FAILED: invalid compute gate '{gate_id}'"
+                    break
+                sys_id, op_id = parts
+                payload = dict(eval_scope)
+                for k, v in gate.input_map.items():
+                    if isinstance(v, str) and len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                        payload[k] = v[1:-1]
+                    else:
+                        payload[k] = _resolve_path(v, eval_scope)
+                res, dispatch_error = atom_DISPATCH(sys_id, op_id, payload, compute_registry)
+                if dispatch_error:
+                    gates_passed = False
+                    last_gate_error = f"GATES_FAILED: {dispatch_error}"
+                    break
+                if not bool(res.get("result", False)):
+                    gates_passed = False
+                    last_gate_error = f"GATES_FAILED: '{gate_id}' blocked"
+                    break
+            else:
+                gates_passed = False
+                last_gate_error = f"GATES_FAILED: gate '{gate_id}' has no expression or compute_unit"
+                break
         if gates_passed:
             transition = candidate
             break

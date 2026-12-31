@@ -1,0 +1,110 @@
+{
+  "schema": "lpp-dual-seal/v1",
+  "level": "TLAPS_AND_LEAN_VERIFIED",
+  "sealed_at_utc": "2026-12-31T07:29:18Z",
+  "repo": "/Volumes/prod/hunyuan/lpp",
+  "git_head": "1aaaa46dd59acc8827f6002d26e282211e88862f",
+  "worktree_note": "Stamped against exact SHA-256 bytes below (repo has uncommitted edits).",
+  "files": {
+    "formal/LppCore.lean": {
+      "sha256": "801a3baffb6089370892384d88f9d298ae64d80c18b24a10bf62dca894df48fc",
+      "bytes": 17906
+    },
+    "formal/GrhCompactAreas.lean": {
+      "sha256": "813614179660733ab080198ca941ca35cc536d5e3c62c78c3ce6ff8f5dc23e6a",
+      "bytes": 12661
+    },
+    "formal/LppCore.tla": {
+      "sha256": "c693b85af1ab81502e76932338a15f2bdf988da60cd7821108a4bce9f6ade632",
+      "bytes": 5660
+    },
+    "src/lpp/core/atoms.py": {
+      "sha256": "ded18144f10518a6fde2f411ed9ddd222822f057772b912454aa2e76ef297083",
+      "bytes": 10828
+    },
+    "src/lpp/core/orchestrator.py": {
+      "sha256": "e92c794de24d963dc3a42c8f1d60d7f8c03022054213de1ae313eda31ad0b4ee",
+      "bytes": 11556
+    },
+    "src/lpp/core/schema.py": {
+      "sha256": "9bf2048b08d740d81e197c8b99c085927e18dbd4744def8b72e2a3c09457285c",
+      "bytes": 5945
+    },
+    "src/lpp/core/validators/tla.py": {
+      "sha256": "7e30ecb70c4e960b5510153a3788286a4b43a7925c1a186350d86e6d373692a5",
+      "bytes": 31081
+    },
+    "src/lpp/policies/service_router.json": {
+      "sha256": "0270f4500b53e1e7b07335beb49d02f7aaf0f0fcce9ce75fc878a92cadfcb589",
+      "bytes": 6872
+    },
+    "src/lpp/util/tlaps_seal/compute.py": {
+      "sha256": "3217e43352b3ef9d311ac68eebbb3ea9cddb10a716c790e9584814bcfbc0f045",
+      "bytes": 22041
+    },
+    "tests/test_lean_differential.py": {
+      "sha256": "238ef90cb4e3d7896173fc8c6e04ea717e9d6b72d07ca1ff4b59eca332ad014a",
+      "bytes": 7807
+    },
+    "tests/test_orchestrator_gates.py": {
+      "sha256": "11a5d3c95c6dc8f67d699a4c0da209a6fd7b6f73c230fd27e94b1098eb6d6203",
+      "bytes": 4206
+    },
+    "tests/test_tla_defaults_and_depth.py": {
+      "sha256": "765fb8eac370fb35a96c5937ff7010c667802d1e135ba0628d1ab8c9647deb74",
+      "bytes": 2713
+    },
+    "tests/test_tlaps_seal_fail_closed.py": {
+      "sha256": "0940eed25d3a11fa4ad4d4429f9e3d780f97d4d0d41e7438936bbd3212764b3b",
+      "bytes": 3771
+    }
+  },
+  "differential": {
+    "cases_compared": 52,
+    "exact_matches": 52,
+    "scope": "49 stage x event pairs on GrhCompactAreas.bp + 2 blocked upstream gate cases + 1 missingGateBp case: Python orchestrator.run_frame vs Lean LppCore.runFrameStrict (#eval)."
+  },
+  "tlaps": {
+    "tool": "/usr/local/bin/tlapm",
+    "version": "1.5.0",
+    "module": "formal/LppCore.tla",
+    "exit_code": 0,
+    "obligations_proved": 43,
+    "omitted": 0,
+    "lpp_proof_summary": {
+      "ok": true,
+      "obligations": 43,
+      "message": "PASSED: All 43 obligations proved"
+    }
+  },
+  "lean": {
+    "version": "Lean (version 4.37.1, arm64-apple-darwin24.6.0, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)",
+    "modules": [
+      "formal/LppCore.lean",
+      "formal/GrhCompactAreas.lean"
+    ],
+    "theorems_exported": 13,
+    "export_bytes": 17899619,
+    "export_axiom_entries": 3,
+    "leanchecker": "Lean default kernel accepts the solution",
+    "leanchecker_paranoid": "Lean default kernel accepts the solution",
+    "print_axioms_raw": "'LppCore.atomMutate_frame' depends on axioms: [propext, Classical.choice, Quot.sound]\n'LppCore.atomMutate_same' depends on axioms: [propext, Classical.choice, Quot.sound]\n'LppCore.runFrame_deterministic' depends on axioms: [propext, Classical.choice, Quot.sound]\n'LppCore.runFrame_terminal_stuck' depends on axioms: [propext, Classical.choice, Quot.sound]\n'LppCore.runFrameWith_error_rollback' depends on axioms: [propext, Classical.choice, Quot.sound]\n'LppCore.runFrameStrict_gate_sound' depends on axioms: [propext, Classical.choice, Quot.sound]\n'LppCore.runFrame_missing_gate_fail_open' depends on axioms: [propext, Classical.choice, Quot.sound]\n'LppCore.runFrameStrict_missing_gate_fail_closed' depends on axioms: [propext, Classical.choice, Quot.sound]\n'LppCore.inductive_invariant' depends on axioms: [propext, Classical.choice, Quot.sound]\n'LppCore.initBoolWithDefault_false_exact' does not depend on any axioms\n'GrhCompactAreas.grh_areas_main_requires_all_upstream' depends on axioms: [propext, Classical.choice, Quot.sound]\n'GrhCompactAreas.grh_areas_main_reachable' depends on axioms: [propext, Classical.choice, Quot.sound]\n'GrhCompactAreas.grh_areas_refused_reachable' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "zero_axiom_theorems": [
+      "LppCore.initBoolWithDefault_false_exact"
+    ],
+    "standard_axioms_only": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "sorry_count": 0,
+    "custom_axiom_count": 0
+  },
+  "trust_boundary": [
+    "Proves the Lean 4 and TLA+ models of L++ core transitions and the 5-SCC grh-compact blueprint, plus 52/52 differential agreement between Python run_frame and Lean LppCore.runFrameStrict.",
+    "Does not formally verify all of CPython, safe_eval.py, compiler.py, or opaque external atom_DISPATCH compute units.",
+    "Does not prove mathematical truth of leaf lemmas inside grh-compact.",
+    "Policy templates under src/lpp/policies/ (service_router.json, llm_governance.json, api_gateway.json) intentionally use slot actions resolved by PolicyInstantiator, not load_blueprint."
+  ],
+  "seal_sha256": "5c629df3877393d9187c27b0f3507cb12842921cc321f22d12e1dd65a7810da5"
+}

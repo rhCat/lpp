@@ -10,8 +10,46 @@ import json
 import re
 import subprocess
 import tempfile
+import warnings
+from collections import deque
 from pathlib import Path
 from typing import Optional, Tuple, Dict
+
+
+def _min_terminal_depth(bp: dict) -> Optional[int]:
+    """Shortest transition path length from entry_state to any terminal state."""
+    depths = _terminal_depths(bp)
+    reachable = [d for d in depths.values() if d is not None]
+    return min(reachable) if reachable else None
+
+
+def _terminal_depths(bp: dict) -> Dict[str, Optional[int]]:
+    """Shortest transition path length from entry_state to each terminal state."""
+    term = bp.get("terminal_states", {})
+    terminal = set(term.keys() if isinstance(term, dict) else term)
+    if not terminal:
+        return {}
+    states = list(bp.get("states", {}).keys())
+    entry = bp.get("entry_state", states[0] if states else "init")
+    adj: Dict[str, list[str]] = {}
+    for trans in bp.get("transitions", []):
+        src = trans.get("from", "*")
+        dst = trans.get("to", "")
+        if dst:
+            if src == "*":
+                for s in states:
+                    adj.setdefault(s, []).append(dst)
+            else:
+                adj.setdefault(src, []).append(dst)
+    dist: Dict[str, int] = {entry: 0}
+    q = deque([entry])
+    while q:
+        cur = q.popleft()
+        for nxt in adj.get(cur, ()):
+            if nxt not in dist:
+                dist[nxt] = dist[cur] + 1
+                q.append(nxt)
+    return {t: dist.get(t) for t in sorted(terminal)}
 
 
 class TLAValidationError(Exception):
@@ -305,6 +343,16 @@ def generate_tla(
     if terminal:
         term_set = ", ".join(f'"{s}"' for s in terminal)
         lines.append(f"TerminalStates == {{{term_set}}}")
+        term_depths = _terminal_depths(bp)
+        truncated = {t: d for t, d in term_depths.items() if d is not None and d > max_history}
+        if truncated:
+            detail = ", ".join(f"{t} (depth {d})" for t, d in truncated.items())
+            warnings.warn(
+                f"Blueprint '{name}' has terminal state(s) beyond max_history={max_history}: "
+                f"{detail}; TLC will truncate paths before reaching them.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
     else:
         lines.append("TerminalStates == {}")
     lines.append("")
@@ -370,8 +418,19 @@ def generate_tla(
         elif prop not in bp.get("context_schema", {}).get("properties", {}):
             lines.append(f"    /\\ {safe_prop} = NULL")
         elif ptype == "boolean":
-            # Nondeterministic: TLC will fork and explore both TRUE and FALSE branches
-            lines.append(f"    /\\ {safe_prop} \\in {{TRUE, FALSE}}")
+            declared_default = (
+                bp.get("context_schema", {})
+                .get("properties", {})
+                .get(prop, {})
+                .get("default")
+            )
+            if isinstance(declared_default, bool):
+                lines.append(
+                    f"    /\\ {safe_prop} = {'TRUE' if declared_default else 'FALSE'}"
+                )
+            else:
+                # Nondeterministic: TLC will fork and explore both TRUE and FALSE branches
+                lines.append(f"    /\\ {safe_prop} \\in {{TRUE, FALSE}}")
         elif ptype == "enum":
             domain_name = info.get("domain_name")
             if domain_name:

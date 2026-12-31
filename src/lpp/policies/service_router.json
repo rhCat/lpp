@@ -128,9 +128,17 @@
       "type": "expression",
       "expression": "context.service_config is not None"
     },
+    "service_not_found": {
+      "type": "expression",
+      "expression": "context.service_config is None"
+    },
     "endpoint_found": {
       "type": "expression",
       "expression": "context.endpoint_config is not None"
+    },
+    "endpoint_not_found": {
+      "type": "expression",
+      "expression": "context.endpoint_config is None"
     },
     "proxy_success": {
       "type": "expression",
@@ -176,7 +184,7 @@
       "from": "resolving_service",
       "to": "service_error",
       "on_event": "SERVICE_RESOLVED",
-      "gates": ["!service_found"],
+      "gates": ["service_not_found"],
       "actions": ["format_error"]
     },
     {
@@ -192,7 +200,7 @@
       "from": "resolving_endpoint",
       "to": "endpoint_error",
       "on_event": "ENDPOINT_RESOLVED",
-      "gates": ["!endpoint_found"],
+      "gates": ["endpoint_not_found"],
       "actions": ["format_error"]
     },
     {
