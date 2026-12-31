@@ -4,7 +4,10 @@ Generates interactive HTML/SVG state machine diagrams from L++ blueprints.
 Uses hierarchical/flowchart layout for easy system flow review.
 """
 import json
+from pathlib import Path
 from collections import defaultdict, deque
+
+from lpp.core.proof_status import annotate_blueprint_states, status_from_seal
 
 
 def process(params: dict) -> dict:
@@ -75,6 +78,18 @@ def process(params: dict) -> dict:
     layers = _calculate_layers(
         entry_state, adjacency, valid_node_ids, terminal_states)
 
+    # Resolve optional per-state proof status badges (fail closed: never default green)
+    proof_map = dict(params.get("proof_status_map") or {})
+    seal_summary = None
+    seal_path = params.get("seal_path")
+    if seal_path:
+        try:
+            seal_data = json.loads(Path(seal_path).read_text(encoding="utf-8"))
+            seal_summary = status_from_seal(seal_data)
+        except Exception:
+            seal_summary = {"effective_status": "UNVERIFIED", "unverified_leaves": ["seal_unreadable"]}
+    state_badges = annotate_blueprint_states(blueprint, proof_map or None)
+
     nodes = []
     for state_id, state_info in states_dict.items():
         desc = state_info.get("description", "") if isinstance(
@@ -82,6 +97,7 @@ def process(params: dict) -> dict:
         is_entry = state_id == entry_state
         is_terminal = state_id in terminal_states
         layer = layers.get(state_id, 5)  # Default middle layer
+        badge = state_badges[state_id]
         # Include full state definition for click-to-view
         state_def = state_info if isinstance(state_info, dict) else {
             "value": state_info}
@@ -93,7 +109,12 @@ def process(params: dict) -> dict:
             "isEntry": is_entry,
             "isTerminal": is_terminal,
             "layer": layer,
-            "definition": state_def
+            "definition": state_def,
+            "proofStatus": badge["status"],
+            "proofColor": badge["color"],
+            "proofDashed": badge["dashed"],
+            "proofEvidence": badge["evidence"],
+            "sealSummary": seal_summary,
         })
 
     # Build the HTML with gates for click-to-view
@@ -656,8 +677,9 @@ node.append("rect")
         if (d.id === "error") return "#ffa500";
         return "#4a4a8a";
     }})
-    .attr("stroke", "#fff")
-    .attr("stroke-width", 2);
+    .attr("stroke", d => d.proofColor || "#fff")
+    .attr("stroke-width", 3)
+    .attr("stroke-dasharray", d => d.proofDashed ? "5,3" : null);
 
 node.append("text")
     .attr("class", "node-label")
@@ -670,14 +692,17 @@ node.append("text")
     .attr("x", nodeWidth/2)
     .attr("y", nodeHeight/2 + 10)
     .text(d => {{
-        if (!d.description) return "";
-        return d.description.length > 22 ? d.description.slice(0,20) + ".." : d.description;
+        const tag = d.proofStatus ? "[" + d.proofStatus + "] " : "";
+        const txt = tag + (d.description || "");
+        return txt.length > 24 ? txt.slice(0,22) + ".." : txt;
     }});
 
 // Tooltip
 const tooltip = d3.select("#tooltip");
 node.on("mouseover", (e, d) => {{
-    let html = "<b>" + d.id + "</b>";
+    let html = "<b>" + escapeHtml(d.id) + "</b>";
+    if (d.proofStatus) html += " <span style='color:" + escapeHtml(d.proofColor || "#fff") + "'>[" + escapeHtml(d.proofStatus) + "]</span>";
+    if (d.proofEvidence) html += "<br><i style='color:#aaa'>" + escapeHtml(d.proofEvidence) + "</i>";
     if (d.description) html += "<br><br>" + d.description;
     tooltip.style("display", "block").html(html);
 }}).on("mousemove", (e) => {{
@@ -736,7 +761,9 @@ node.on("click", (e, d) => {{
     }}
     
     // Update info panel
-    let info = "<b>" + d.id + "</b><br>";
+    let info = "<b>" + escapeHtml(d.id) + "</b><br>";
+    if (d.proofStatus) info += "<span style='color:" + escapeHtml(d.proofColor || "#fff") + "'>Status: " + escapeHtml(d.proofStatus) + "</span><br>";
+    if (d.proofEvidence) info += "<span style='color:#aaa'>" + escapeHtml(d.proofEvidence) + "</span><br>";
     info += "<span style='color:#888'>Layer: " + d.layer + "</span><br>";
     info += d.isEntry ? "<span style='color:#00d4ff'>⬤ Entry State</span><br>" : "";
     info += d.isTerminal ? "<span style='color:#ff6b6b'>⬤ Terminal State</span><br>" : "";

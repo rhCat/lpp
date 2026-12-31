@@ -435,18 +435,17 @@ def runTlc(params: dict) -> dict:
                 "error": "TLC timeout"}
     except FileNotFoundError:
         result["errors"].append("TLC not installed")
-        # Fallback: mark as verified for demo
-        result["passed"] = True
-        result["warnings"].append("TLC not found - verification simulated")
-        return {"tlcResult": result, "sealStatus": "tlc_verified",
-                "error": None}
+        return {"tlcResult": result, "sealStatus": "rejected",
+                "error": "TLC not installed"}
     except Exception as e:
         return {"tlcResult": result, "sealStatus": "rejected",
                 "error": str(e)}
 
 
 def runTlaps(params: dict) -> dict:
-    """Run TLAPS theorem prover (or simulate if not installed)."""
+    """Run TLAPS theorem prover and fail closed if missing, failed, or zero obligations."""
+    import sys
+
     tlaPath = params.get("tlaPath")
     if not tlaPath:
         return {"tlapsResult": None, "sealStatus": None,
@@ -463,40 +462,53 @@ def runTlaps(params: dict) -> dict:
         "provedObligations": 0
     }
 
+    specFile = Path(tlaPath)
+    if not specFile.exists():
+        return {"tlapsResult": result, "sealStatus": "rejected",
+                "error": f"TLA+ spec not found: {tlaPath}"}
+    source = specFile.read_text(encoding="utf-8")
+    if "PROOF OMITTED" in source:
+        return {"tlapsResult": result, "sealStatus": "rejected",
+                "error": "TLAPS_OMITTED_PROOF"}
+
     try:
+        utilsPath = Path(__file__).parent.parent.parent.parent.parent
+        genPath = utilsPath / "utils" / "tlaps_prover"
+        if str(genPath) not in sys.path:
+            sys.path.insert(0, str(genPath))
+        from tlaps_proof_generator import proof_summary
+
         proc = subprocess.run(
-            ["tlapm", "--threads", "4", tlaPath],
+            ["tlapm", "--threads", "4", str(specFile)],
             capture_output=True,
             text=True,
             timeout=300
         )
 
         output = proc.stdout + proc.stderr
-
-        # Parse TLAPS output
-        if "All obligations proved" in output:
+        ok, obligations, msg = proof_summary(proc.returncode, output, specFile.name)
+        result["rawOutput"] = output[:2000]
+        if ok:
             result["passed"] = True
+            result["proofObligations"] = obligations
+            result["provedObligations"] = obligations
             for t in result["theorems"]:
                 result["theorems"][t] = "proved"
+            return {"tlapsResult": result, "sealStatus": "tlaps_certified",
+                    "error": None}
 
-        result["rawOutput"] = output[:2000]
-        status = "tlaps_certified" if result["passed"] else "rejected"
-        return {"tlapsResult": result, "sealStatus": status, "error": None}
+        for t in result["theorems"]:
+            result["theorems"][t] = "unproved"
+        return {"tlapsResult": result, "sealStatus": "rejected", "error": msg}
 
     except FileNotFoundError:
-        # TLAPS not installed - provide advisory
-        result["passed"] = True
         result["theorems"] = {
-            "TypeSafety": "assumed",
-            "Convergence": "assumed",
-            "TerminalReachable": "assumed"
+            "TypeSafety": "unproved",
+            "Convergence": "unproved",
+            "TerminalReachable": "unproved"
         }
-        result["advisory"] = (
-            "TLAPS not installed. Theorems assumed based on TLC verification. "
-            "For production certification, install TLAPS and run full proofs."
-        )
-        return {"tlapsResult": result, "sealStatus": "tlaps_certified",
-                "error": None}
+        return {"tlapsResult": result, "sealStatus": "rejected",
+                "error": "TLAPS not installed"}
     except subprocess.TimeoutExpired:
         result["theorems"]["status"] = "timeout"
         return {"tlapsResult": result, "sealStatus": "rejected",
