@@ -146,6 +146,8 @@ def status_from_seal(seal: dict, repo_root: Path | None = None) -> dict:
     diff = seal.get("differential") or {}
     diff_cases = diff.get("cases_compared", 0)
     diff_ok = ok and isinstance(diff_cases, int) and diff_cases > 0 and diff.get("exact_matches") == diff_cases
+    comp_cases = diff.get("compiler_cases_compared", 0)
+    comp_ok = ok and isinstance(comp_cases, int) and comp_cases > 0 and diff.get("compiler_exact_matches") == comp_cases
 
     tree = {
         "id": "lpp_system",
@@ -192,8 +194,12 @@ def status_from_seal(seal: dict, repo_root: Path | None = None) -> dict:
                     },
                     {
                         "id": "src/lpp/core/compiler.py",
-                        "own_status": "OPAQUE",
-                        "evidence": "not formally proved",
+                        "own_status": "DIFF_TESTED" if comp_ok else "OPAQUE",
+                        "evidence": (
+                            f"{diff.get('compiler_exact_matches', 0)}/{comp_cases} compiled Operator == run_frame == Lean #eval"
+                            if comp_ok
+                            else "not formally proved"
+                        ),
                     },
                 ],
             },

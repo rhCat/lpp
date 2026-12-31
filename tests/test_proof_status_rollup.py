@@ -48,11 +48,14 @@ class ProofStatusRollupTest(unittest.TestCase):
         seal = json.loads(seal_path.read_text(encoding="utf-8"))
         rolled = status_from_seal(seal)
         self.assertTrue(rolled["seal_valid"], rolled["seal_issues"])
-        # Root must NOT falsely claim PROVED while safe_eval/compiler/DISPATCH are OPAQUE.
+        # Root must NOT falsely claim PROVED while safe_eval/DISPATCH are OPAQUE.
         self.assertEqual(rolled["effective_status"], "OPAQUE")
         by_id = {c["id"]: c for c in rolled["children"]}
         self.assertEqual(by_id["formal_specs"]["effective_status"], "PROVED")
         self.assertEqual(by_id["python_runtime"]["effective_status"], "OPAQUE")
+        py_kids = {c["id"]: c for c in by_id["python_runtime"]["children"]}
+        self.assertEqual(py_kids["src/lpp/core/orchestrator.py"]["effective_status"], "DIFF_TESTED")
+        self.assertEqual(py_kids["src/lpp/core/compiler.py"]["effective_status"], "DIFF_TESTED")
         self.assertEqual(by_id["external_dispatch"]["effective_status"], "OPAQUE")
         self.assertIn("external_dispatch", rolled["unverified_leaves"])
         self.assertIn("src/lpp/core/safe_eval.py", rolled["unverified_leaves"])
